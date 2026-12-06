@@ -76,6 +76,18 @@ regression tests added). Not yet released — `Seen.version` is unchanged.
   rebuilt on every re-render; missing `import Combine` warnings cleared; the
   `hotkeyModifiers` default test asserted 4352 while the code (and
   `ARCHITECTURE.md`) intend 6400 (⌃⌥⌘) — the test was wrong and is fixed.
+- `seen capture --app --display 1` (etc.) silently preferred one target flag;
+  conflicting flags now error instead of capturing something other than what
+  was asked for.
+- `SetupSkill`'s dev-path walk-up could pick a stale *installed* skill from an
+  ancestor directory (e.g. `~/.claude/skills/seen`) as the source; the skill
+  is now only accepted at a repo root (marked by `.git`/`Package.swift`)
+  (regression test included).
+- `Hotkey.keyName` covered letters/digits/F-keys only; punctuation, brackets,
+  and keypad combos rendered as "Key41"-style chips. Map extended (US ANSI).
+- Menu "Capture Now" swallowed capture/push errors via `try?`; failures are
+  now logged the way the hotkey path logs them (the menu closes on action, so
+  an in-menu error state would never be seen).
 
 **Reviewed and deliberately left alone**
 
@@ -85,7 +97,12 @@ regression tests added). Not yet released — `Seen.version` is unchanged.
 - `seen setup` overwriting a differing `seen` MCP entry: matches the documented
   contract in `docs/api.md` ("applied or already current").
 - `Unmanaged.passUnretained(self)` as Carbon `userData`: safe while
-  `Composition` retains `HotkeyManager` for process lifetime.
+  `Composition` retains `HotkeyManager` for process lifetime (now documented
+  in the code).
+- Session 3-strike failure ending without a distinct signal: each failure
+  already emits `.captureFailed` before `sessionEnded`, and a distinct end
+  reason would be an API contract change (new `SessionInfo` field or event),
+  so it is deferred rather than slipped into a review pass.
 
 ## Verified
 

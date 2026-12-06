@@ -28,6 +28,12 @@ func parseTimeInterval(_ str: String) throws -> TimeInterval {
 
 extension CaptureRequest.Target {
     static func from(app: String?, display: UInt32?, window: UInt32?) throws -> CaptureRequest.Target {
+        // The target is a single choice; silently preferring one flag over
+        // another would capture something other than what was asked for.
+        let given = [app != nil, display != nil, window != nil].filter { $0 }.count
+        guard given <= 1 else {
+            throw ValidationError("Give at most one target flag: --app, --display, or --window.")
+        }
         if let a = app { return .app(a) }
         if let d = display { return .display(d) }
         if let w = window { return .window(w) }

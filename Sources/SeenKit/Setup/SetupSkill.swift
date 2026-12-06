@@ -25,13 +25,20 @@ public struct SetupSkill {
             return bundlePath
         }
         
-        // 2. Dev path: walk up looking for .claude/skills/seen/SKILL.md
+        // 2. Dev path: walk up looking for .claude/skills/seen/SKILL.md at a
+        //    repo root (marked by .git or Package.swift). The marker keeps a
+        //    stale *installed* copy in some ancestor (e.g. ~/.claude/skills/seen)
+        //    from being picked up as the source and reinstalled as "current".
         var current = resolvedDir
         let rootPath = URL(fileURLWithPath: "/")
         while current != rootPath {
             let devPath = current.appendingPathComponent(".claude/skills/seen/SKILL.md")
             if FileManager.default.fileExists(atPath: devPath.path) {
-                return devPath
+                let isRepoRoot = FileManager.default.fileExists(atPath: current.appendingPathComponent(".git").path)
+                    || FileManager.default.fileExists(atPath: current.appendingPathComponent("Package.swift").path)
+                if isRepoRoot {
+                    return devPath
+                }
             }
             current = current.deletingLastPathComponent()
         }

@@ -26,6 +26,8 @@ public final class HotkeyManager {
             eventType.eventClass = OSType(kEventClassKeyboard)
             eventType.eventKind = OSType(kEventHotKeyPressed)
 
+            // Unretained is safe here: Composition owns HotkeyManager for the
+            // process lifetime, and unregister() tears the handler down.
             let selfPtr = Unmanaged.passUnretained(self).toOpaque()
 
             let handlerStatus = InstallEventHandler(GetApplicationEventTarget(), { nextHandler, theEvent, userData in

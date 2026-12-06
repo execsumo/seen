@@ -167,8 +167,13 @@ public struct MenuContent: View {
         Task {
             let request = HumanCapture.request(target: target,
                                                output: composition.settings.captureOutput)
-            if let result = try? await composition.coordinator.perform(request) {
-                try? await composition.pipeline.push(result, to: .clipboard)
+            do {
+                let result = try await composition.coordinator.perform(request)
+                try await composition.pipeline.push(result, to: .clipboard)
+            } catch {
+                // The menu closes on action, so the failure can't be shown in
+                // the menu itself; log it the way the hotkey path does.
+                print("Manual capture failed: \(error)")
             }
         }
     }

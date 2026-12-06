@@ -27,7 +27,9 @@ public struct MenuBarIconContainer: View {
     var activeSessions: Int
     @State private var now = Date()
     
-    let timer = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+    // @State preserves the publisher across re-inits; a plain `let` would be
+    // rebuilt on every state change, restarting the 0.5s tick each time.
+    @State private var timer = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
     
     public init(lastCapture: Date?, activeSessions: Int) {
         self.lastCapture = lastCapture

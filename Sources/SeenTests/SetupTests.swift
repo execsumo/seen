@@ -168,9 +168,32 @@ let setupTests: [TestCase] = [
         try fm.createDirectory(at: repoSkillDir, withIntermediateDirectories: true)
         let repoSkillURL = repoSkillDir.appendingPathComponent("SKILL.md")
         try "repo".data(using: .utf8)!.write(to: repoSkillURL)
+        // The repo root marker the walk-up requires.
+        let marker = "swift-tools-version: 6.0".data(using: .utf8)!
+        try marker.write(to: dir.appendingPathComponent("Package.swift"))
         
         let resolved = try SetupSkill.resolveSourcePath(executableURL: exeURL)
         try expectEqual(resolved.path, repoSkillURL.path)
+    },
+    
+    TestCase("setup skill: resolution skips an unmarked ancestor's installed skill") {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: dir) }
+        
+        // A manually installed binary under a "home" directory that also holds
+        // a previously installed skill. Without a repo marker the walk-up must
+        // not treat the installed copy as the source.
+        let binDir = dir.appendingPathComponent("bin")
+        try fm.createDirectory(at: binDir, withIntermediateDirectories: true)
+        let exeURL = binDir.appendingPathComponent("seen")
+        
+        let installedSkillDir = dir.appendingPathComponent(".claude/skills/seen")
+        try fm.createDirectory(at: installedSkillDir, withIntermediateDirectories: true)
+        let stale = "stale installed copy".data(using: .utf8)!
+        try stale.write(to: installedSkillDir.appendingPathComponent("SKILL.md"))
+        
+        _ = try await expectThrows { _ = try SetupSkill.resolveSourcePath(executableURL: exeURL) }
     },
     
     TestCase("setup skill: resolution throws if neither found") {
