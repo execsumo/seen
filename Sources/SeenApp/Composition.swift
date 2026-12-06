@@ -18,7 +18,7 @@ public final class Composition: ObservableObject {
     public init() {
         let settings = AppSettings()
         self.settings = settings
-        let configurationProvider = settings.configurationProvider
+        let configurationProvider = settings.makeConfigurationProvider()
 
         let capturer = ScreenCaptureKitCapturer()
         let coordinator = CaptureCoordinator(

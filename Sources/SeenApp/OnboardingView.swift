@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import AppKit
 import SeenKit
@@ -9,6 +10,11 @@ public struct OnboardingView: View {
 
     @State private var didTapRestart = false
     @State private var relaunchFailed = false
+
+    // @State preserves the publisher across re-inits; an inline (or plain
+    // `let`) publisher would be rebuilt on every re-render, restarting the
+    // 1s tick each time.
+    @State private var permissionTicker = Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()
 
     private var phase: PermissionPhase { composition.appState.permissionPhase }
     private var granted: Bool { phase == .granted }
@@ -123,7 +129,7 @@ public struct OnboardingView: View {
         .frame(width: 480, height: 440)
         .background(SeenTheme.Term.base)
         .preferredColorScheme(.dark)
-        .onReceive(Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()) { _ in
+        .onReceive(permissionTicker) { _ in
             composition.appState.recheckPermission()
         }
     }

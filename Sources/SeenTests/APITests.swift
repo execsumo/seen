@@ -147,6 +147,23 @@ let apiTests: [TestCase] = [
         try expect(completed > 0)
     }),
     
+    TestCase("SessionManager - expired sessions don't count against the cap", {
+        let coordinator = MockCoordinator()
+        // Default sleep: after its first capture the loop sleeps a full
+        // interval, so expired sessions linger in the map — exactly the
+        // window start()'s reap has to cover.
+        let sessions = SessionManager(coordinator: coordinator, eventSink: { _ in })
+        
+        _ = try await sessions.start(SessionRequest(interval: 5, duration: 0.05))
+        _ = try await sessions.start(SessionRequest(interval: 5, duration: 0.05))
+        try await Task.sleep(nanoseconds: 200_000_000) // both durations elapsed
+        
+        // The cap is 2; a third start must succeed because the expired pair
+        // is reaped rather than counted.
+        let info = try await sessions.start(SessionRequest(interval: 5, duration: 0.05))
+        try expect(info.id.uuidString.count > 0)
+    }),
+    
     TestCase("UDSHTTPServer - end to end", {
         let coordinator = MockCoordinator()
         let sessions = MockSessionManager()
@@ -168,11 +185,18 @@ let apiTests: [TestCase] = [
         let res = try await client.capture(req)
         try expect(res.items.isEmpty)
         
-        await server.stop()
-        
+        // The socket must be owner-only while the server is live.
         let attrs = try FileManager.default.attributesOfItem(atPath: socketPath)
         let posix = attrs[.posixPermissions] as? NSNumber
         try expectEqual(posix?.int16Value, 0o600)
+        
+        await server.stop()
+        
+        // Stopping must not leave a stale socket endpoint behind.
+        try expect(
+            !FileManager.default.fileExists(atPath: socketPath),
+            "socket file should be removed on stop"
+        )
     }),
     
     TestCase("MCPHandler - initialize and tools/list", {

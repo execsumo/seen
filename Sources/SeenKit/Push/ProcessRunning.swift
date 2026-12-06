@@ -43,7 +43,17 @@ public struct DefaultProcessRunner: ProcessRunning {
         }
 
         var status: Int32 = 0
-        while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
+        // waitpid blocks for the child's whole lifetime — a pushed command can
+        // run for minutes. Off the cooperative thread pool so the async
+        // context isn't pinned to a pool thread for that long.
+        let spawnedPid = pid
+        status = await withCheckedContinuation { (continuation: CheckedContinuation<Int32, Never>) in
+            DispatchQueue.global().async {
+                var s: Int32 = 0
+                while waitpid(spawnedPid, &s, 0) == -1 && errno == EINTR {}
+                continuation.resume(returning: s)
+            }
+        }
 
         // WIFEXITED / WEXITSTATUS
         if (status & 0x7f) == 0 {

@@ -29,10 +29,13 @@ public final class AppState {
         self.hasPermission = CGPreflightScreenCaptureAccess()
         self.permissionPhase = resolvePermissionPhase(granted: self.hasPermission, requestedAt: nil, now: Date())
         
-        Task {
+        // Capture `coordinator` directly: referencing it as `self.coordinator`
+        // would implicitly strong-capture self, clashing with the weak capture
+        // the event handler needs.
+        Task { [coordinator, weak self] in
             await coordinator.observeEvents { [weak self] event in
-                Task { @MainActor in
-                    guard let self = self else { return }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
                     switch event {
                     case .captureCompleted(let result):
                         self.lastCaptureTime = result.timestamp

@@ -3,6 +3,7 @@ import Network
 
 public actor UDSHTTPServer {
     private var listener: NWListener?
+    private var socketPath: String = SeenPaths.socketPath
     private let router: APIRouter
     
     public init(router: APIRouter) {
@@ -11,6 +12,7 @@ public actor UDSHTTPServer {
     
     public func start(socketPath: String = SeenPaths.socketPath) async throws {
         stop()
+        self.socketPath = socketPath
         
         let url = URL(fileURLWithPath: socketPath)
         let directory = url.deletingLastPathComponent()
@@ -71,6 +73,7 @@ public actor UDSHTTPServer {
                     stateHelper.resume()
                 case .failed(let error):
                     print("Server failed with error: \(error)")
+                    Self.removeSocket(socketPath)
                     stateHelper.resume(throwing: error)
                 default:
                     break
@@ -84,6 +87,15 @@ public actor UDSHTTPServer {
     public func stop() {
         listener?.cancel()
         listener = nil
+        Self.removeSocket(socketPath)
+    }
+
+    /// Unlinks the socket file so a stopped server doesn't leave a stale
+    /// endpoint behind for clients to trip over.
+    private static func removeSocket(_ path: String) {
+        if FileManager.default.fileExists(atPath: path) {
+            try? FileManager.default.removeItem(atPath: path)
+        }
     }
     
     private func handleConnection(_ connection: NWConnection) async {
@@ -107,20 +119,31 @@ public actor UDSHTTPServer {
                 
                 if let data = data {
                     parser.append(data)
-                    if let request = try? parser.parse() {
-                        let response = await router.handle(request)
-                        let responseData = response.serialize()
-                        
-                        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                            connection.send(content: responseData, isComplete: true, completion: .contentProcessed { error in
-                                if let error = error {
-                                    continuation.resume(throwing: error)
-                                } else {
-                                    continuation.resume()
-                                }
-                            })
+                    do {
+                        if let request = try parser.parse() {
+                            let response = await router.handle(request)
+                            let responseData = response.serialize()
+                            
+                            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                                connection.send(content: responseData, isComplete: true, completion: .contentProcessed { error in
+                                    if let error = error {
+                                        continuation.resume(throwing: error)
+                                    } else {
+                                        continuation.resume()
+                                    }
+                                })
+                            }
+                            isDone = true // Connection: close semantics
                         }
-                        isDone = true // Connection: close semantics
+                    } catch {
+                        // Malformed request: answer 400 and close rather than
+                        // buffering garbage until the client hangs up.
+                        let response = HTTPResponse(
+                            status: 400,
+                            json: ["error": ["code": "bad_request", "message": "Malformed HTTP request"]]
+                        )
+                        try? await connection.sendAndWaitForCompletion(response.serialize())
+                        isDone = true
                     }
                 }
                 
@@ -133,5 +156,20 @@ public actor UDSHTTPServer {
         }
         connection.cancel()
         try? await Task.sleep(nanoseconds: 50_000_000)
+    }
+}
+
+private extension NWConnection {
+    /// Sends `data` and waits for the content to be processed.
+    func sendAndWaitForCompletion(_ data: Data) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            send(content: data, isComplete: true, completion: .contentProcessed { error in
+                if let error = error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            })
+        }
     }
 }

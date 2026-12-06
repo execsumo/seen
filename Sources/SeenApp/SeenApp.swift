@@ -36,7 +36,9 @@ struct SeenAppMain: App {
         }
         .windowResizability(.contentSize)
 
-        WindowGroup("Permissions", id: "onboarding") {
+        // A real Window (not a WindowGroup) so onboarding can't spawn
+        // duplicate windows or restore stale state.
+        Window("Permissions", id: "onboarding") {
             OnboardingView()
                 .environmentObject(composition)
         }

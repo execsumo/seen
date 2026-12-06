@@ -26,6 +26,67 @@ The project is a macOS 15+ menu-bar app that captures screenshots and OCR, and
 exposes them to AI tools through MCP, a CLI, or raw HTTP over a per-user Unix
 socket.
 
+## Review pass (post-v0.1.5, unreleased)
+
+A full review of the codebase landed correctness and robustness fixes on top of
+v0.1.5. Builds clean with zero warnings; **71/71** headless tests pass (four
+regression tests added). Not yet released — `Seen.version` is unchanged.
+
+**Bugs fixed**
+
+- Settings changes to the save directory never reached in-flight captures:
+  `Composition` captured a one-shot config snapshot. `AppSettings` now keeps a
+  lock-protected `CaptureConfigBox` that `makeConfigurationProvider()` reads,
+  and `saveDirectoryPath` republishes on change (regression test included).
+- `seen targets --json` interpolated Swift struct descriptions instead of
+  emitting JSON; it now encodes real `{"displays": [...], "apps": [...]}`.
+- `seen open` failed silently on a bad config or missing directory and ignored
+  `open`'s exit status; it now reports each failure and exits non-zero.
+- `HotkeyManager` ignored `InstallEventHandler`/`RegisterEventHotKey` status.
+  It now checks both, installs the event handler once, and registers the new
+  combo *before* dropping the old one, so a failed re-registration (combo taken
+  by another app) leaves the previous hotkey in force instead of silently
+  disabling capture.
+- `SetupMCPJSON.merge` silently discarded a present-but-wrong `mcpServers`
+  value (e.g. a string from a typo) and overwrote it; it now throws
+  `SetupError.malformedMCPServers` and leaves the file untouched.
+- Atomic writes in `SetupMCPJSON`/`SetupSkill` did not preserve the original
+  file mode (0600 → 0644) and leaked the temp file on rename failure; both are
+  now fixed (permission test included).
+- `UDSHTTPServer` left the socket file behind on stop/failure and swallowed
+  malformed requests; it now unlinks the socket on stop/failed and answers 400.
+- `SessionManager` counted expired-but-uncollected sessions against the
+  concurrency cap; `start()` reaps them first (regression test included).
+- `ProcessRunning` blocked a cooperative-pool thread in `waitpid`; the wait now
+  runs on a global queue via `withCheckedContinuation`.
+- `VisionTextRecognizer` ran Vision's synchronous `perform` inline on the
+  cooperative pool; recognition now runs on a background thread via a
+  continuation (there is no async `perform` overload — an `await` there is a
+  no-op warning).
+
+**Smaller cleanups**
+
+- Zero compiler warnings on a clean build: cleared the `AppState` implicit
+  strong-`self` capture (the event Task now captures `coordinator` directly),
+  a captured-`var` warning in `ProcessRunning`, and missing `import Combine`
+  in three SeenApp files.
+- Hotkey recording monitor passes modifier-less keystrokes through instead of
+  swallowing them; onboarding scene is a `Window` (not `WindowGroup`); the
+  1s/0.5s permission tickers are `@State`-held publishers instead of being
+  rebuilt on every re-render; missing `import Combine` warnings cleared; the
+  `hotkeyModifiers` default test asserted 4352 while the code (and
+  `ARCHITECTURE.md`) intend 6400 (⌃⌥⌘) — the test was wrong and is fixed.
+
+**Reviewed and deliberately left alone**
+
+- Relaunch race (new instance binds the socket while the old still holds it):
+  `start()` unlinks any existing socket before binding and nothing unlinks on
+  quit, so the new instance always wins the path.
+- `seen setup` overwriting a differing `seen` MCP entry: matches the documented
+  contract in `docs/api.md` ("applied or already current").
+- `Unmanaged.passUnretained(self)` as Carbon `userData`: safe while
+  `Composition` retains `HotkeyManager` for process lifetime.
+
 ## Verified
 
 - 67/67 headless tests pass; builds were clean with zero warnings.

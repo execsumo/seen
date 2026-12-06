@@ -57,6 +57,12 @@ public struct SetupSkill {
         let tempURL = dir.appendingPathComponent(".\(destURL.lastPathComponent).tmp.\(UUID().uuidString)")
         try sourceData.write(to: tempURL, options: .atomic)
         
+        // Preserve the destination's permissions across the rename.
+        if let attrs = try? fm.attributesOfItem(atPath: destURL.path),
+           let mode = attrs[.posixPermissions] as? NSNumber {
+            try? fm.setAttributes([.posixPermissions: mode.int16Value], ofItemAtPath: tempURL.path)
+        }
+        
         let status = tempURL.withUnsafeFileSystemRepresentation { tempPath in
             destURL.withUnsafeFileSystemRepresentation { destPath in
                 rename(tempPath!, destPath!)
@@ -64,6 +70,7 @@ public struct SetupSkill {
         }
         
         if status != 0 {
+            try? fm.removeItem(at: tempURL)
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: nil)
         }
         

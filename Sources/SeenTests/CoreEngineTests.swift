@@ -392,4 +392,29 @@ let coreEngineTests: [TestCase] = [
         let text = try await recognizer.recognizeText(in: image)
         try expectEqual(text, nil as String?)
     },
+
+    // MARK: Settings
+
+    TestCase("settings: save-directory change reaches the live configuration provider") {
+        let suiteName = "seen.tests.settings.\(UUID().uuidString)"
+
+        try await MainActor.run {
+            // Created inside the closure: UserDefaults isn't Sendable, so it
+            // can't cross the @Sendable boundary from the test body.
+            let defaults = UserDefaults(suiteName: suiteName)!
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+
+            let settings = AppSettings(defaults: defaults)
+            // The provider is built once at composition time; it must keep
+            // tracking later settings changes instead of freezing the launch
+            // snapshot (the bug this test guards against).
+            let provider = settings.makeConfigurationProvider()
+            try expectEqual(provider().saveDirectoryPath, settings.saveDirectoryPath)
+
+            let newPath = makeTempDir().path
+            settings.saveDirectoryPath = newPath
+            // Provider must reflect settings changes made after composition.
+            try expectEqual(provider().saveDirectoryPath, newPath)
+        }
+    },
 ]

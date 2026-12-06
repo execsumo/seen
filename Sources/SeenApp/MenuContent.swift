@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import AppKit
 import SeenKit
@@ -11,7 +12,9 @@ public struct MenuContent: View {
     @State private var apps: [AppWindowInfo] = []
     @State private var now = Date()
 
-    private let ticker = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+    // @State preserves the publisher across re-inits; a plain `let` would be
+    // rebuilt on every re-render, restarting the 0.5s tick each time.
+    @State private var ticker = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     public init() {}
 

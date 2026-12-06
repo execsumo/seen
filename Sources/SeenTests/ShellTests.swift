@@ -59,15 +59,17 @@ let shellTests: [TestCase] = [
     },
     
     TestCase("AppSettings: image encoding is built-in, not persisted") {
-        let defaults = UserDefaults(suiteName: "TestSuite")!
-        defaults.removePersistentDomain(forName: "TestSuite")
+        // MainActor.run, not a fire-and-forget Task: the assertions must run
+        // before the test completes and their failures must surface.
+        try await MainActor.run {
+            let defaults = UserDefaults(suiteName: "TestSuite")!
+            defaults.removePersistentDomain(forName: "TestSuite")
 
-        Task { @MainActor in
             let settings = AppSettings(defaults: defaults)
 
             // Persisted settings default correctly when empty.
             try expectEqual(settings.hotkeyCode, 1)
-            try expectEqual(settings.hotkeyModifiers, 4352)
+            try expectEqual(settings.hotkeyModifiers, 6400) // ⌃⌥⌘, matching AppSettings' default
 
             // Encoding is the built-in default: PNG at 1568 px.
             try expectEqual(settings.defaultQuality, 0.75)

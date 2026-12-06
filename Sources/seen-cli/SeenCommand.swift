@@ -46,7 +46,7 @@ struct Health: AsyncParsableCommand {
             let res = try await client.health()
             print(res)
         } catch {
-            print("Seen isn't running — launch the Seen app")
+            print("Seen isn't running — launch the Seen app (\(error.localizedDescription))")
             throw ExitCode.failure
         }
     }
@@ -60,17 +60,27 @@ struct Targets: AsyncParsableCommand {
     
     mutating func run() async throws {
         let client = UDSAPIClient()
+        let d: String
+        let a: String
         do {
-            let d = try await client.displays()
-            let a = try await client.apps()
-            if json {
-                print("{\"displays\": \(d), \"apps\": \(a)}")
-            } else {
-                print("Displays:\n\(d)\n\nApps:\n\(a)")
-            }
+            d = try await client.displays()
+            a = try await client.apps()
         } catch {
-            print("Seen isn't running — launch the Seen app")
+            print("Seen isn't running — launch the Seen app (\(error.localizedDescription))")
             throw ExitCode.failure
+        }
+        
+        if json {
+            // Re-emit as real JSON: the server's payloads are JSON, but
+            // interpolating them into a string literal would produce Swift
+            // descriptions, which no agent can parse.
+            struct TargetsJSON: Encodable { let displays: [DisplayInfo]; let apps: [AppWindowInfo] }
+            let displays = try JSONCoding.decoder.decode([DisplayInfo].self, from: Data(d.utf8))
+            let apps = try JSONCoding.decoder.decode([AppWindowInfo].self, from: Data(a.utf8))
+            let data = try JSONCoding.encoder.encode(TargetsJSON(displays: displays, apps: apps))
+            print(String(data: data, encoding: .utf8) ?? "")
+        } else {
+            print("Displays:\n\(d)\n\nApps:\n\(a)")
         }
     }
 }
@@ -193,18 +203,32 @@ struct Open: AsyncParsableCommand {
     
     mutating func run() async throws {
         let client = UDSAPIClient()
+        let confStr: String
         do {
-            let confStr = try await client.config()
-            struct Conf: Decodable { var saveDirectoryPath: String }
-            if let data = confStr.data(using: .utf8), let c = try? JSONCoding.decoder.decode(Conf.self, from: data) {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                p.arguments = [c.saveDirectoryPath]
-                try p.run()
-                p.waitUntilExit()
-            }
+            confStr = try await client.config()
         } catch {
-            print("Seen isn't running — launch the Seen app")
+            print("Seen isn't running — launch the Seen app (\(error.localizedDescription))")
+            throw ExitCode.failure
+        }
+        
+        struct Conf: Decodable { var saveDirectoryPath: String }
+        guard let data = confStr.data(using: .utf8),
+              let c = try? JSONCoding.decoder.decode(Conf.self, from: data) else {
+            print("Error: could not read the save directory from the server config")
+            throw ExitCode.failure
+        }
+        guard FileManager.default.fileExists(atPath: c.saveDirectoryPath) else {
+            print("Error: save directory does not exist: \(c.saveDirectoryPath)")
+            throw ExitCode.failure
+        }
+        
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = [c.saveDirectoryPath]
+        try p.run()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else {
+            print("Error: 'open' failed with status \(p.terminationStatus)")
             throw ExitCode.failure
         }
     }

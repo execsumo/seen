@@ -25,12 +25,20 @@ public actor SessionManager: SessionManaging {
     public func start(_ request: SessionRequest) async throws -> SessionInfo {
         try SessionLimits.validate(request)
         
+        let now = Date()
+        
+        // Reap sessions whose duration has already elapsed: their loops clean
+        // themselves up within one interval, but they must not count against
+        // the concurrency cap in the meantime.
+        for (id, state) in sessions where state.info.endsAt <= now {
+            removeSession(id: id)
+        }
+        
         if sessions.count >= SessionLimits.maxConcurrentSessions {
             throw SeenError.sessionLimitExceeded("Maximum concurrent sessions (\(SessionLimits.maxConcurrentSessions)) reached")
         }
         
         let id = UUID()
-        let now = Date()
         let info = SessionInfo(
             id: id,
             request: request,

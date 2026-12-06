@@ -6,6 +6,7 @@ import Darwin
 public enum SetupError: Error, LocalizedError {
     case malformedJSON(URL)
     case notJSONDictionary(URL)
+    case malformedMCPServers(URL)
     
     public var errorDescription: String? {
         switch self {
@@ -13,6 +14,8 @@ public enum SetupError: Error, LocalizedError {
             return "File exists but is not valid JSON: \(url.path)"
         case .notJSONDictionary(let url):
             return "File exists but is not a JSON dictionary: \(url.path)"
+        case .malformedMCPServers(let url):
+            return "File exists but its \"mcpServers\" value is not a JSON object: \(url.path)"
         }
     }
 }
@@ -45,7 +48,17 @@ public struct SetupMCPJSON {
             }
         }
         
-        var mcpServers = jsonDict["mcpServers"] as? [String: Any] ?? [:]
+        // A present-but-wrong `mcpServers` (e.g. a string from a typo) must
+        // not be silently discarded and overwritten — refuse instead.
+        var mcpServers: [String: Any]
+        if let existing = jsonDict["mcpServers"] {
+            guard let dict = existing as? [String: Any] else {
+                throw SetupError.malformedMCPServers(configPath)
+            }
+            mcpServers = dict
+        } else {
+            mcpServers = [:]
+        }
         
         let targetSeenConfig: [String: Any] = [
             "command": "seen",
@@ -68,6 +81,13 @@ public struct SetupMCPJSON {
         let tempURL = dir.appendingPathComponent(".\(configPath.lastPathComponent).tmp.\(UUID().uuidString)")
         try outputData.write(to: tempURL, options: .atomic)
         
+        // Preserve the original file's permissions across the rename: a
+        // config the user kept at 0600 must not become world-readable.
+        if let attrs = try? fm.attributesOfItem(atPath: configPath.path),
+           let mode = attrs[.posixPermissions] as? NSNumber {
+            try? fm.setAttributes([.posixPermissions: mode.int16Value], ofItemAtPath: tempURL.path)
+        }
+        
         let status = tempURL.withUnsafeFileSystemRepresentation { tempPath in
             configPath.withUnsafeFileSystemRepresentation { destPath in
                 rename(tempPath!, destPath!)
@@ -75,6 +95,7 @@ public struct SetupMCPJSON {
         }
         
         if status != 0 {
+            try? fm.removeItem(at: tempURL)
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: nil)
         }
         

@@ -19,28 +19,51 @@ public final class HotkeyManager {
     }
     
     public func register() {
-        unregister()
-        
+        // Install the event handler once; hotkey re-registration doesn't
+        // require reinstalling it.
+        if eventHandlerRef == nil {
+            var eventType = EventTypeSpec()
+            eventType.eventClass = OSType(kEventClassKeyboard)
+            eventType.eventKind = OSType(kEventHotKeyPressed)
+
+            let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+
+            let handlerStatus = InstallEventHandler(GetApplicationEventTarget(), { nextHandler, theEvent, userData in
+                let manager = Unmanaged<HotkeyManager>.fromOpaque(userData!).takeUnretainedValue()
+                manager.hotkeyPressed()
+                return noErr
+            }, 1, &eventType, selfPtr, &eventHandlerRef)
+
+            guard handlerStatus == noErr else {
+                NSLog("Seen: failed to install the hotkey event handler (OSStatus \(handlerStatus))")
+                return
+            }
+        }
+
         var hotKeyID = EventHotKeyID()
         hotKeyID.signature = OSType(0x5345454E) // 'SEEN'
         hotKeyID.id = 1
-        
-        var eventType = EventTypeSpec()
-        eventType.eventClass = OSType(kEventClassKeyboard)
-        eventType.eventKind = OSType(kEventHotKeyPressed)
-        
-        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-        
-        InstallEventHandler(GetApplicationEventTarget(), { nextHandler, theEvent, userData in
-            let manager = Unmanaged<HotkeyManager>.fromOpaque(userData!).takeUnretainedValue()
-            manager.hotkeyPressed()
-            return noErr
-        }, 1, &eventType, selfPtr, &eventHandlerRef)
-        
+
         let keyCode = UInt32(settings.hotkeyCode)
         let modifiers = UInt32(settings.hotkeyModifiers)
-        
-        RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotkeyRef)
+
+        // Register the new combo *before* dropping the old one: Carbon allows
+        // the same hotkey ID with a different combo, so a failed registration
+        // (combo taken by another app, or an invalid combo) leaves the
+        // previous hotkey in place instead of silently disabling capture.
+        // Re-registering the combo already in force fails with -9878; keeping
+        // the old ref is then exactly right.
+        var newRef: EventHotKeyRef?
+        let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &newRef)
+        guard status == noErr, let newRef else {
+            NSLog("Seen: hotkey registration failed (OSStatus \(status)); keeping the previous registration")
+            return
+        }
+
+        if let oldRef = hotkeyRef {
+            UnregisterEventHotKey(oldRef)
+        }
+        hotkeyRef = newRef
     }
     
     public func unregister() {

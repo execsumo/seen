@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import AppKit
 import SeenKit
@@ -275,8 +276,9 @@ private struct HotkeyPane: View {
         recording = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let carbon = Hotkey.carbonModifiers(from: event.modifierFlags)
-            // Require a modifier; otherwise ignore and keep listening.
-            guard Hotkey.modifierCount(carbon) >= 1 else { return nil }
+            // Require a modifier; otherwise pass the keystroke through so
+            // typing in the Settings window isn't swallowed.
+            guard Hotkey.modifierCount(carbon) >= 1 else { return event }
             composition.settings.hotkeyCode = Int(event.keyCode)
             composition.settings.hotkeyModifiers = carbon
             composition.hotkeyManager.register()
@@ -327,6 +329,11 @@ private struct PermissionsPane: View {
     @EnvironmentObject var composition: Composition
     @State private var didTapRestart = false
     @State private var relaunchFailed = false
+
+    // @State preserves the publisher across re-inits; an inline (or plain
+    // `let`) publisher would be rebuilt on every re-render, restarting the
+    // 1s tick each time.
+    @State private var permissionTicker = Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()
 
     private var phase: PermissionPhase { composition.appState.permissionPhase }
     private var granted: Bool { phase == .granted }
@@ -410,7 +417,7 @@ private struct PermissionsPane: View {
                 }
             }
         }
-        .onReceive(Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()) { _ in
+        .onReceive(permissionTicker) { _ in
             composition.appState.recheckPermission()
         }
     }

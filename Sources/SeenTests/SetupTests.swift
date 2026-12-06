@@ -89,6 +89,41 @@ let setupTests: [TestCase] = [
         try expectEqual(String(data: data, encoding: .utf8), "not json")
     },
     
+    TestCase("setup mcp json: non-object mcpServers throws instead of being discarded") {
+        let fm = FileManager.default
+        let url = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("mcp.json")
+        defer { try? fm.removeItem(at: url.deletingLastPathComponent()) }
+        
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // A typo'd config where mcpServers is a string, not an object.
+        let initialJSON = #"{"mcpServers": "oops"}"#.data(using: .utf8)!
+        try initialJSON.write(to: url)
+        
+        _ = try await expectThrows { _ = try SetupMCPJSON.merge(into: url) }
+        
+        // The user's file must be left untouched, not overwritten.
+        let data = try Data(contentsOf: url)
+        try expectEqual(String(data: data, encoding: .utf8), String(data: initialJSON, encoding: .utf8))
+    },
+    
+    TestCase("setup mcp json: preserves the original file permissions") {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = dir.appendingPathComponent("mcp.json")
+        defer { try? fm.removeItem(at: dir) }
+        
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        try #"{"other": true}"#.data(using: .utf8)!.write(to: url)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        
+        let changed = try SetupMCPJSON.merge(into: url)
+        try expectEqual(changed, true)
+        
+        let attrs = try fm.attributesOfItem(atPath: url.path)
+        let mode = attrs[.posixPermissions] as? NSNumber
+        try expectEqual(mode?.int16Value, 0o600)
+    },
+    
     TestCase("setup mcp json: atomic write leaves no temp file behind") {
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

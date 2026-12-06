@@ -21,14 +21,26 @@ public final class VisionTextRecognizer: TextRecognizing {
     /// Recognized text in natural reading order, or `nil` when the image
     /// contains no recognizable text. Runs on the full-resolution image.
     public func recognizeText(in image: CGImage) async throws -> String? {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
+        // Vision's `perform` is synchronous and can take seconds. Run it on a
+        // background thread so the cooperative pool isn't pinned; everything
+        // Vision-side is created inside the closure, so only the Sendable
+        // CGImage crosses the boundary.
+        let results: [VNRecognizedTextObservation]? = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[VNRecognizedTextObservation]?, Error>) in
+            DispatchQueue.global().async {
+                do {
+                    let request = VNRecognizeTextRequest()
+                    request.recognitionLevel = .accurate
+                    request.usesLanguageCorrection = true
+                    let handler = VNImageRequestHandler(cgImage: image, options: [:])
+                    try handler.perform([request])
+                    continuation.resume(returning: request.results)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
 
-        let handler = VNImageRequestHandler(cgImage: image, options: [:])
-        try handler.perform([request])
-
-        guard let observations = request.results, !observations.isEmpty else {
+        guard let observations = results, !observations.isEmpty else {
             return nil
         }
 
